@@ -8,6 +8,10 @@ import (
 )
 
 const containerName string = "test-con"
+const upperDirEnv string = "DEMAECON_UPPER_DIR"
+const workDirEnv string = "DEMAECON_WORK_DIR"
+const mergedDirEnv string = "DEMAECON_MERGED_DIR"
+const lowerDirEnv string = "DEMAECON_LOWER_DIR"
 
 func Run(command []string) error {
 	fmt.Printf("🍱 [demae-con] Preparing delivery for: %v\n", command)
@@ -34,31 +38,31 @@ func Run(command []string) error {
 		Unshareflags: syscall.CLONE_NEWNS,
 	}
 
-	envUpperDir := fmt.Sprintf("DEMAECON_UPPER_DIR=%s", rootFs.UpperDir)
-	envWorkDir := fmt.Sprintf("DEMAECON_WORK_DIR=%s", rootFs.WorkDir)
-	envMergedDir := fmt.Sprintf("DEMAECON_MERGED_DIR=%s", rootFs.MergedDir)
-	envLowerDir := fmt.Sprintf("DEMAECON_LOWER_DIR=%s", rootFs.LowerDir)
+	envUpperDir := fmt.Sprintf("%s=%s", upperDirEnv, rootFs.UpperDir)
+	envWorkDir := fmt.Sprintf("%s=%s", workDirEnv, rootFs.WorkDir)
+	envMergedDir := fmt.Sprintf("%s=%s", mergedDirEnv, rootFs.MergedDir)
+	envLowerDir := fmt.Sprintf("%s=%s", lowerDirEnv, rootFs.LowerDir)
 	cmd.Env = append(os.Environ(), envUpperDir, envWorkDir, envMergedDir, envLowerDir)
 
 	return cmd.Run()
 }
 
 func Child(command []string) error {
-	upperDir, ok := os.LookupEnv("DEMAECON_UPPER_DIR")
+	upperDir, ok := os.LookupEnv(upperDirEnv)
 	if !ok {
-		return fmt.Errorf("DEMAECON_UPPER_DIR environment variable not set")
+		return fmt.Errorf("%s environment variable not set", upperDirEnv)
 	}
-	workDir, ok := os.LookupEnv("DEMAECON_WORK_DIR")
+	workDir, ok := os.LookupEnv(workDirEnv)
 	if !ok {
-		return fmt.Errorf("DEMAECON_WORK_DIR environment variable not set")
+		return fmt.Errorf("%s environment variable not set", workDirEnv)
 	}
-	mergedDir, ok := os.LookupEnv("DEMAECON_MERGED_DIR")
+	mergedDir, ok := os.LookupEnv(mergedDirEnv)
 	if !ok {
-		return fmt.Errorf("DEMAECON_MERGED_DIR environment variable not set")
+		return fmt.Errorf("%s environment variable not set", mergedDirEnv)
 	}
-	lowerDir, ok := os.LookupEnv("DEMAECON_LOWER_DIR")
+	lowerDir, ok := os.LookupEnv(lowerDirEnv)
 	if !ok {
-		return fmt.Errorf("DEMAECON_LOWER_DIR environment variable not set")
+		return fmt.Errorf("%s environment variable not set", lowerDirEnv)
 	}
 
 	rootFs := RootFs{
@@ -79,11 +83,18 @@ func Child(command []string) error {
 	if err := syscall.Mount("proc", "/proc", "proc", 0, ""); err != nil {
 		return fmt.Errorf("failed to mount proc: %v", err)
 	}
-	defer syscall.Unmount("/proc", 0)
+	defer syscall.Unmount("/proc", 0) // this line will not be executed because of the exec call below
 
-	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	cmd, err := exec.LookPath(command[0])
+	if err != nil {
+		return fmt.Errorf("failed to find command %s: %v", command[0], err)
+	}
+	
+	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}
+
+	if err := syscall.Exec(cmd, command, env); err != nil {
+		return fmt.Errorf("failed to execute command %s: %v", command[0], err)
+	}
+
+	return nil
 }
