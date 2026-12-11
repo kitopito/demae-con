@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"demae-con/internal/config"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -97,9 +98,10 @@ func SaveImage(rootPath string, imageName string) error {
 		if err != nil {
 			return err
 		}
-		defer file.Close()
+		// defer file.Close()
 
 		_, err = io.Copy(tarWriter, file)
+		file.Close()
 		return err
 	})
 	if err != nil {
@@ -206,10 +208,11 @@ func ExtractImage(imageName string, outputDir string) error {
 				}
 				outFile, err := os.OpenFile(filePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode))
 				if err != nil {
-					outFile.Close()
 					return fmt.Errorf("failed to create file: %w", err)
 				}
-				io.Copy(outFile, tarReader)
+				if _, err := io.Copy(outFile, tarReader); err != nil {
+					return fmt.Errorf("failed to copy file content: %w", err)
+				}
 				outFile.Close()
 				if err := os.Chmod(filePath, os.FileMode(header.Mode)); err != nil {
 					return fmt.Errorf("failed to change file mode: %w", err)
@@ -229,6 +232,7 @@ func ExtractImage(imageName string, outputDir string) error {
 				if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
 					return fmt.Errorf("failed to create parent directory for hard link: %w", err)
 				}
+				_ = os.Remove(filePath) // Remove existing file or link if it exists
 				linkSrcPath := filepath.Join(outputPath, header.Linkname)
 				if err := os.Link(linkSrcPath, filePath); err != nil {
 					return fmt.Errorf("failed to create hard link: %w", err)
@@ -261,9 +265,14 @@ func EnsureExtracted(imageName string) (string, error) {
 	
 	_, err = os.Stat(extractedPath)
 	isDirNotExist := os.IsNotExist(err)
+	if err != nil && errors.Is(err, os.ErrNotExist) == false {
+		return "", err
+	}
+
 	isDirEmpty := false
-	if isDirNotExist == false {
-		entries, err := os.ReadDir(extractedPath)
+	if err == nil {
+		var entries []os.DirEntry
+		entries, err = os.ReadDir(extractedPath)
 		if err != nil {
 			return "", fmt.Errorf("failed to read extracted directory: %w", err)
 		}
@@ -296,30 +305,23 @@ func IsImageExisting(imageName string) (bool, error) {
 	return true, nil
 }
 
-func ListImages() error {
+func ListImages() ([]ImageConfig, error) {
+	var images []ImageConfig
 	imagesDir, err := config.GetImagesDir()
 	if err != nil {
-		return fmt.Errorf("failed to get images directory: %w", err)
+		return nil, fmt.Errorf("failed to get images directory: %w", err)
 	}
 
 	entries, err := os.ReadDir(imagesDir)
 	if err != nil {
-		return fmt.Errorf("failed to read images directory: %w", err)
+		return nil, fmt.Errorf("failed to read images directory: %w", err)
 	}
 	
-	fmt.Println("IMAGES:")
 	for _, entry := range entries {
 		if entry.IsDir() {
 			imagePath := filepath.Join(imagesDir, entry.Name())
 			configPath := filepath.Join(imagePath, "config.json")
-			configFile, err := os.Open(configPath)
-			if err != nil {
-				fmt.Printf("  %s (failed to read config: %v)\n", entry.Name(), err)
-				continue
-			}
-			defer configFile.Close()
-
-			configData, err := io.ReadAll(configFile)
+			configData, err := os.ReadFile(configPath)
 			if err != nil {
 				fmt.Printf("  %s (failed to read config: %v)\n", entry.Name(), err)
 				continue
@@ -330,8 +332,27 @@ func ListImages() error {
 				fmt.Printf("  %s (failed to unmarshal config: %v)\n", entry.Name(), err)
 				continue
 			}
-			fmt.Printf("%s:%s    %s\n", imageConfig.Name, imageConfig.Tag, imageConfig.CreatedAt)
+			images = append(images, imageConfig)
+			// fmt.Printf("%s:%s    %s\n", imageConfig.Name, imageConfig.Tag, imageConfig.CreatedAt)
 		}
 	}
-	return nil
+	return images, nil
+}
+
+func GetImageConfig(imageName string) (*ImageConfig, error) {
+	imagePath, err := config.GetImageStorePath(imageName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get image store path: %w", err)
+	}
+	configPath := filepath.Join(imagePath, "config.json")
+	configData, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read config file: %w", err)
+	}
+
+	var imageConfig ImageConfig
+	if err := json.Unmarshal(configData, &imageConfig); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
+	}
+	return &imageConfig, nil
 }

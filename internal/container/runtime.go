@@ -3,6 +3,7 @@ package container
 import (
 	"demae-con/internal/config"
 	"demae-con/internal/image"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,8 +20,11 @@ func Run(imageName string, command []string) error {
 	fmt.Printf("🍱 [demae-con] Preparing delivery for: %v\n", command)
 
 	isImageExists, err := image.IsImageExisting(imageName)
-	if err != nil || isImageExists == false {
-		return fmt.Errorf("image not found: %s", imageName)
+	if err != nil {
+		return fmt.Errorf("failed to check if image exists: %v", err)
+	}
+	if isImageExists == false {
+		return fmt.Errorf("image %s does not exist. Please import it first.", imageName)
 	}
 
 	sec := time.Now().Unix()
@@ -38,8 +42,19 @@ func Run(imageName string, command []string) error {
 	if err := rootFs.MountRootfs(); err != nil {
 		return fmt.Errorf("failed to mount rootfs: %v", err)
 	}
-	defer rootFs.UnmountRootfs()
+	defer func() {
+		if err := rootFs.UnmountRootfs(); err != nil {
+			fmt.Printf("failed to unmount rootfs: %v\n", err)
+		}
+	}()
 
+	if len(command) == 0 {
+		config, err := image.GetImageConfig(imageName)
+		if err != nil {
+			return fmt.Errorf("failed to get image config: %v", err)
+		}
+		command = config.Command
+	}
 	args := append([]string{"child"}, command...)
 	cmd := exec.Command("/proc/self/exe", args...)
 
@@ -113,22 +128,56 @@ func Child(command []string) error {
 	return nil
 }
 
-func ListContainers() error {
+type ContainerConfig struct {
+	ID        string `json:"id"`
+	ImageName string `json:"image_name"`
+	Command   []string `json:"command"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func ListContainers() ([]ContainerConfig, error) {
+	var containers []ContainerConfig
 	containersDir, err := config.GetContainersDir()
 	if err != nil {
-		return fmt.Errorf("failed to get containers directory: %w", err)
+		return nil, fmt.Errorf("failed to get containers directory: %w", err)
 	}
 
 	entries, err := os.ReadDir(containersDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return containers, nil // Return empty list if directory does not exist
+	}
 	if err != nil {
-		return fmt.Errorf("failed to read containers directory: %w", err)
+		return nil, fmt.Errorf("failed to read containers directory: %w", err)
 	}
 	
-	fmt.Println("CONTAINERS:")
 	for _, entry := range entries {
 		if entry.IsDir() {
-			fmt.Printf("%s\n", entry.Name())
+			container := ContainerConfig{
+				ID: entry.Name(),
+			}
+			containers = append(containers, container)
 		}
 	}
+	return containers, nil
+}
+
+func RemoveContainer(containerID string) error {
+	// containersDir, err := config.GetContainersDir()
+	// if err != nil {
+	// 	return fmt.Errorf("failed to get containers directory: %w", err)
+	// }
+
+	// containerPath := filepath.Join(containersDir, containerID)
+	// if _, err := os.Stat(containerPath); os.IsNotExist(err) {
+	// 	return fmt.Errorf("container %s does not exist", containerID)
+	// } else if err != nil {
+	// 	return fmt.Errorf("failed to check container path: %w", err)
+	// }
+
+	// if err := os.RemoveAll(containerPath); err != nil {
+	// 	return fmt.Errorf("failed to remove container %s: %w", containerID, err)
+	// }
+
+	// fmt.Printf("Container %s removed successfully.\n", containerID)
 	return nil
 }
