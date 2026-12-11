@@ -12,11 +12,12 @@ const upperDirEnv string = "DEMAECON_UPPER_DIR"
 const workDirEnv string = "DEMAECON_WORK_DIR"
 const mergedDirEnv string = "DEMAECON_MERGED_DIR"
 const lowerDirEnv string = "DEMAECON_LOWER_DIR"
+const rootFsDir string = "testdata/base-rootfs"
 
 func Run(command []string) error {
 	fmt.Printf("🍱 [demae-con] Preparing delivery for: %v\n", command)
 
-	rootFs, err := MakeMountData("testdata/base-rootfs", containerName)
+	rootFs, err := MakeMountData(rootFsDir, containerName)
 	if err != nil {
 		return fmt.Errorf("failed to prepare rootfs: %v", err)
 	}
