@@ -185,8 +185,9 @@ func ExtractImage(imageName string, outputDir string) error {
 
 		// Ensure that the file path is within the output directory
 		filePath := filepath.Join(outputPath, header.Name)
-		if strings.HasPrefix(filepath.Clean(filePath), cleanOutputPath) &&
+		if strings.HasPrefix(filepath.Clean(filePath) + string(os.PathSeparator), cleanOutputPath) == false &&
 			filepath.Clean(filePath) != filepath.Clean(outputPath) {
+			fmt.Printf("cleanFilePath: %s, cleanOutputPath: %s\n", filepath.Clean(filePath), cleanOutputPath)
 			return fmt.Errorf("invalid file path: %s", filePath)
 		}
 
@@ -258,7 +259,18 @@ func EnsureExtracted(imageName string) (string, error) {
 		return "", fmt.Errorf("failed to get extracted path: %w", err)
 	}
 	
-	if _, err := os.Stat(extractedPath); os.IsNotExist(err) {
+	_, err = os.Stat(extractedPath)
+	isDirNotExist := os.IsNotExist(err)
+	isDirEmpty := false
+	if isDirNotExist == false {
+		entries, err := os.ReadDir(extractedPath)
+		if err != nil {
+			return "", fmt.Errorf("failed to read extracted directory: %w", err)
+		}
+		isDirEmpty = (len(entries) == 0)
+	}
+
+	if isDirNotExist || isDirEmpty {
 		if err := ExtractImage(imageName, extractedPath); err != nil {
 			return "", fmt.Errorf("failed to extract image: %w", err)
 		}
@@ -269,7 +281,7 @@ func EnsureExtracted(imageName string) (string, error) {
 	return extractedPath, nil
 }
 
-func IsImageExsting(imageName string) (bool, error) {
+func IsImageExisting(imageName string) (bool, error) {
 	imagePath, err := config.GetImageStorePath(imageName)
 	if err != nil {
 		return false, fmt.Errorf("failed to get image store path: %w", err)

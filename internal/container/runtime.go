@@ -1,21 +1,34 @@
 package container
 
 import (
+	"demae-con/internal/config"
+	"demae-con/internal/image"
 	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
-const containerName string = "test-con"
 const upperDirEnv string = "DEMAECON_UPPER_DIR"
 const workDirEnv string = "DEMAECON_WORK_DIR"
 const mergedDirEnv string = "DEMAECON_MERGED_DIR"
 const lowerDirEnv string = "DEMAECON_LOWER_DIR"
-const rootFsDir string = "testdata/base-rootfs"
 
-func Run(command []string) error {
+func Run(imageName string, command []string) error {
 	fmt.Printf("🍱 [demae-con] Preparing delivery for: %v\n", command)
+
+	isImageExists, err := image.IsImageExisting(imageName)
+	if err != nil || isImageExists == false {
+		return fmt.Errorf("image not found: %s", imageName)
+	}
+
+	sec := time.Now().Unix()
+	containerName := fmt.Sprintf("%s-%d", imageName, sec)
+	rootFsDir, err := image.EnsureExtracted(imageName)
+	if err != nil {
+		return fmt.Errorf("failed to extract image: %v", err)
+	}
 
 	rootFs, err := MakeMountData(rootFsDir, containerName)
 	if err != nil {
@@ -97,5 +110,25 @@ func Child(command []string) error {
 		return fmt.Errorf("failed to execute command %s: %v", command[0], err)
 	}
 
+	return nil
+}
+
+func ListContainers() error {
+	containersDir, err := config.GetContainersDir()
+	if err != nil {
+		return fmt.Errorf("failed to get containers directory: %w", err)
+	}
+
+	entries, err := os.ReadDir(containersDir)
+	if err != nil {
+		return fmt.Errorf("failed to read containers directory: %w", err)
+	}
+	
+	fmt.Println("CONTAINERS:")
+	for _, entry := range entries {
+		if entry.IsDir() {
+			fmt.Printf("%s\n", entry.Name())
+		}
+	}
 	return nil
 }

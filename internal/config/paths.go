@@ -51,3 +51,11 @@ func GetImagesDir() (string, error) {
 	}
 	return filepath.Join(baseDir, "images"), nil
 }
+
+func GetContainersDir() (string, error) {
+	baseDir, err := GetBaseDirPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(baseDir, "containers"), nil
+}

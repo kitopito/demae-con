@@ -9,13 +9,19 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Println("Usage: demae-con run <command> [args...]")
+		fmt.Println("Usage: demae-con run <image> <command> [args...]")
 		return
 	}
 
 	switch os.Args[1] {
 	case "run":
-		if err := container.Run(os.Args[2:]); err != nil {
+		if len(os.Args) < 4 {
+			fmt.Println("Usage: demae-con run <image> <command> [args...]")
+			return
+		}
+		imageName := os.Args[2]
+		command := os.Args[3:]
+		if err := container.Run(imageName, command); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -42,6 +48,12 @@ func main() {
 	case "images":
 		if err := image.ListImages(); err != nil {
 			fmt.Fprintf(os.Stderr, "List Images Error: %v\n", err)
+			os.Exit(1)
+		}
+
+	case "containers":
+		if err := container.ListContainers(); err != nil {
+			fmt.Fprintf(os.Stderr, "List Containers Error: %v\n", err)
 			os.Exit(1)
 		}
 
