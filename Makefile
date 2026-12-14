@@ -13,6 +13,9 @@ run: build
 fclean:
 	rm -f $(NAME)
 
+chown:
+	sudo chown -R $(USER):$(USER) .demae-con
+
 re: fclean all
 
-.PHONY: all build run fclean re
+.PHONY: all build run fclean re chown

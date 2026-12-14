@@ -29,6 +29,17 @@ func main() {
 			os.Exit(1)
 		}
 
+	case "start":
+		if len(os.Args) < 3 {
+			fmt.Println("Usage: demae-con start <container_id>")
+			os.Exit(1)
+		}
+		containerID := os.Args[2]
+		if err := container.StartContainer(containerID); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			os.Exit(1)
+		}
+
 	case "child":
 		if len(os.Args) < 3 {
 			fmt.Println("Usage: demae-con child <command> [args...]")
@@ -63,7 +74,7 @@ func main() {
 			fmt.Printf("%s:%s    %s\n", img.Name, img.Tag, img.CreatedAt)
 		}
 
-	case "containers":
+	case "ps", "containers":
 		containers, err := container.ListContainers()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "List Containers Error: %v\n", err)

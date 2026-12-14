@@ -3,10 +3,12 @@ package container
 import (
 	"demae-con/internal/config"
 	"demae-con/internal/image"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -56,6 +58,101 @@ func Run(imageName string, command []string) error {
 		command = config.Command
 	}
 	args := append([]string{"child"}, command...)
+	cmd := exec.Command("/proc/self/exe", args...)
+
+	containersDir, err := config.GetContainersDir()
+	if err != nil {
+		return fmt.Errorf("failed to get containers directory: %w", err)
+	}
+	containerPath := filepath.Join(containersDir, containerName)
+	if err := os.MkdirAll(containerPath, 0755); err != nil {
+		return fmt.Errorf("failed to create container directory: %w", err)
+	}
+
+	configPath := filepath.Join(containerPath, "config.json")
+	containerConfig := ContainerConfig{
+		ID:        containerName,
+		ImageName: imageName,
+		Command:   command,
+	}
+	configFile, err := os.OpenFile(configPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0644)
+	if err != nil {
+		return fmt.Errorf("failed to create container config file: %w", err)
+	}
+	configData, err := json.Marshal(containerConfig)
+	if err != nil {
+		return fmt.Errorf("failed to marshal container config: %w", err)
+	}
+	if _, err := configFile.Write(configData); err != nil {
+		return fmt.Errorf("failed to write container config: %w", err)
+	}
+	if err := configFile.Close(); err != nil {
+		return fmt.Errorf("failed to close container config file: %w", err)
+	}
+
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags: syscall.CLONE_NEWUTS | syscall.CLONE_NEWPID | syscall.CLONE_NEWNS,
+		Unshareflags: syscall.CLONE_NEWNS,
+	}
+
+	envUpperDir := fmt.Sprintf("%s=%s", upperDirEnv, rootFs.UpperDir)
+	envWorkDir := fmt.Sprintf("%s=%s", workDirEnv, rootFs.WorkDir)
+	envMergedDir := fmt.Sprintf("%s=%s", mergedDirEnv, rootFs.MergedDir)
+	envLowerDir := fmt.Sprintf("%s=%s", lowerDirEnv, rootFs.LowerDir)
+	cmd.Env = append(os.Environ(), envUpperDir, envWorkDir, envMergedDir, envLowerDir)
+
+	return cmd.Run()
+}
+
+func StartContainer(containerID string) error {
+	containersDir, err := config.GetContainersDir()
+	if err != nil {
+		return fmt.Errorf("failed to get containers directory: %w", err)
+	}
+
+	containerPath := filepath.Join(containersDir, containerID)
+	if _, err := os.Stat(containerPath); os.IsNotExist(err) {
+		return fmt.Errorf("container %s does not exist", containerID)
+	} else if err != nil {
+		return fmt.Errorf("failed to check container path: %w", err)
+	}
+
+	configPath := filepath.Join(containerPath, "config.json")
+	configData, err := os.ReadFile(configPath)
+	if err != nil {
+		return fmt.Errorf("failed to read container config: %w", err)
+	}
+
+	var containerConfig ContainerConfig
+	if err := json.Unmarshal(configData, &containerConfig); err != nil {
+		return fmt.Errorf("failed to unmarshal container config: %w", err)
+	}
+
+	rootFsDir, err := image.EnsureExtracted(containerConfig.ImageName)
+	if err != nil {
+		return fmt.Errorf("failed to extract image: %v", err)
+	}
+
+	rootFs, err := MakeMountData(rootFsDir, containerID)
+	if err != nil {
+		return fmt.Errorf("failed to prepare rootfs: %v", err)
+	}
+	// clean working directory
+	// not implemented yet
+	if err := rootFs.MountRootfs(); err != nil {
+		return fmt.Errorf("failed to mount rootfs: %v", err)
+	}
+	defer func() {
+		if err := rootFs.UnmountRootfs(); err != nil {
+			fmt.Printf("failed to unmount rootfs: %v\n", err)
+		}
+	}()
+
+	args := append([]string{"child"}, containerConfig.Command...)
 	cmd := exec.Command("/proc/self/exe", args...)
 
 	cmd.Stdin = os.Stdin
@@ -128,13 +225,6 @@ func Child(command []string) error {
 	return nil
 }
 
-type ContainerConfig struct {
-	ID        string `json:"id"`
-	ImageName string `json:"image_name"`
-	Command   []string `json:"command"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
 func ListContainers() ([]ContainerConfig, error) {
 	var containers []ContainerConfig
 	containersDir, err := config.GetContainersDir()
@@ -152,8 +242,23 @@ func ListContainers() ([]ContainerConfig, error) {
 	
 	for _, entry := range entries {
 		if entry.IsDir() {
-			container := ContainerConfig{
-				ID: entry.Name(),
+			// container := ContainerConfig{
+			// 	ID: entry.Name(),
+			// }
+			configPath := filepath.Join(containersDir, entry.Name(), "config.json")
+			if _, err := os.Stat(configPath); os.IsNotExist(err) {
+				continue // Skip if config.json does not exist
+			} else if err != nil {
+				return nil, fmt.Errorf("failed to check config path for %s: %w", entry.Name(), err)
+			}
+			configData, err := os.ReadFile(configPath)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read container config for %s: %w", entry.Name(), err)
+			}
+
+			var container ContainerConfig
+			if err := json.Unmarshal(configData, &container); err != nil {
+				return nil, fmt.Errorf("failed to unmarshal container config for %s: %w", entry.Name(), err)
 			}
 			containers = append(containers, container)
 		}
@@ -179,5 +284,6 @@ func RemoveContainer(containerID string) error {
 	// }
 
 	// fmt.Printf("Container %s removed successfully.\n", containerID)
-	return nil
+	// return nil
+	return fmt.Errorf("RemoveContainer is not allowed in this version.")
 }

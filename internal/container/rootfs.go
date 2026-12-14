@@ -1,6 +1,7 @@
 package container
 
 import (
+	"demae-con/internal/config"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,7 +22,12 @@ func MakeMountData(rootfs string, containerID string) (*RootFs, error) {
 		return nil, fmt.Errorf("failed to get absolute path of rootfs: %w", err)
 	}
 
-	containerDir := filepath.Join(".demae-con/containers", containerID)
+	// containerDir := filepath.Join(".demae-con/containers", containerID)
+	containersDir, err := config.GetContainersDir()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get containers directory: %w", err)
+	}
+	containerDir := filepath.Join(containersDir, containerID)
 	ofsDir, err := filepath.Abs(containerDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get absolute path of work directory: %w", err)
